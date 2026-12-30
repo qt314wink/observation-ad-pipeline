@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CONTRACT_VERSION, analyzeFrame, mapFeatures, smoothControls,
-  silenceControls, makePacket, validatePacket, CONTROL_KEYS
+  silenceControls, makePacket, validatePacket, CONTROL_KEYS,
+  CAPTURE_FORMAT, DEFAULT_CONFIG, validateCaptureEnvelope
 } from "./engine.mjs";
 
 const fixture = (value = -42, size = 1024) => new Float32Array(size).fill(value);
@@ -56,4 +57,27 @@ test("analysis and mapping are deterministic for identical inputs", () => {
   const f = analyzeFrame(wave(.25), fixture(-28), 44100).features;
   assert.deepEqual(mapFeatures(f), mapFeatures(f));
   assert.deepEqual(makePacket(5,smoothControls(mapFeatures(f))),makePacket(5,smoothControls(mapFeatures(f))));
+});
+test("capture envelope segments must tile every packet exactly once", () => {
+  const packet = makePacket(0, silenceControls());
+  const envelope = {
+    format: CAPTURE_FORMAT, contract: CONTRACT_VERSION, source: "synthetic-demo",
+    source_media_included: false, sample_interval_target_ms: 100,
+    max_retained_packets: 3600,
+    config_segments: [
+      {start_packet: 0, end_packet_exclusive: 1, config: {...DEFAULT_CONFIG}},
+      {start_packet: 1, end_packet_exclusive: 2, config: {...DEFAULT_CONFIG, sensitivity: 22}},
+    ],
+    provenance: {reference: "fixture", reference_role: "test", generated_at: "2026-12-30T00:00:00.000Z"},
+    packets: [packet, makePacket(0.1, silenceControls())],
+  };
+  assert.equal(validateCaptureEnvelope(envelope).valid, true);
+  const gap = structuredClone(envelope); gap.config_segments[1].start_packet = 2;
+  assert.equal(validateCaptureEnvelope(gap).valid, false, "gap between segments");
+  const short = structuredClone(envelope); short.config_segments[1].end_packet_exclusive = 1;
+  assert.equal(validateCaptureEnvelope(short).valid, false, "uncovered packet");
+  const media = structuredClone(envelope); media.source_media_included = true;
+  assert.equal(validateCaptureEnvelope(media).valid, false, "source media flag");
+  const badPacket = structuredClone(envelope); badPacket.packets[0].controls.pulse = 2;
+  assert.equal(validateCaptureEnvelope(badPacket).valid, false, "packet contract still applies");
 });

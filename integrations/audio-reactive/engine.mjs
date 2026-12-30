@@ -4,6 +4,7 @@
  * Important: spectral flux is a transient heuristic, NOT beat or BPM detection.
  */
 export const CONTRACT_VERSION = "audio-control.v0.1";
+export const CAPTURE_FORMAT = "audio-reactive-capture.v0.2";
 export const CONTROL_KEYS = Object.freeze(["energy", "fold", "shimmer", "hue", "density", "pulse"]);
 export const DEFAULT_CONFIG = Object.freeze({
   sensitivity: 14, attackSeconds: 0.08, releaseSeconds: 0.40,
@@ -116,3 +117,39 @@ export function makePacket(timeSeconds, controls) {
   return packet;
 }
 export function silenceControls() { return EMPTY(); }
+
+/** Validates a v0.2 capture envelope (capture-envelope.schema.json):
+ * segments must tile the packet array contiguously from 0, every packet
+ * must satisfy the v0.1 packet contract, and source media must be absent. */
+export function validateCaptureEnvelope(envelope) {
+  const fail = error => ({ valid: false, error });
+  if (!envelope || envelope.format !== CAPTURE_FORMAT) return fail("Unsupported capture format");
+  if (envelope.contract !== CONTRACT_VERSION) return fail("Unsupported packet contract");
+  if (!["local-audio-file", "synthetic-demo"].includes(envelope.source)) return fail("Unknown capture source");
+  if (envelope.source_media_included !== false) return fail("Source media must not be included");
+  if (!Number.isFinite(envelope.sample_interval_target_ms) || envelope.sample_interval_target_ms <= 0) return fail("Invalid sample interval");
+  if (!Number.isInteger(envelope.max_retained_packets) || envelope.max_retained_packets < 1) return fail("Invalid retention bound");
+  if (!Array.isArray(envelope.packets) || !envelope.packets.length) return fail("Capture has no packets");
+  if (envelope.packets.length > envelope.max_retained_packets) return fail("Capture exceeds retention bound");
+  for (const packet of envelope.packets) {
+    const status = validatePacket(packet);
+    if (!status.valid) return fail("Invalid packet: " + status.error);
+  }
+  if (!Array.isArray(envelope.config_segments) || !envelope.config_segments.length) return fail("Capture has no config segments");
+  let cursor = 0;
+  for (const segment of envelope.config_segments) {
+    if (!segment || segment.start_packet !== cursor) return fail("Config segments must tile packets contiguously from 0");
+    if (!Number.isInteger(segment.end_packet_exclusive) || segment.end_packet_exclusive <= cursor) return fail("Empty config segment");
+    const c = segment.config;
+    if (!c || !Number.isFinite(c.sensitivity) || !Number.isFinite(c.attackSeconds) ||
+        !Number.isFinite(c.releaseSeconds) || !Number.isFinite(c.visualIntensity) ||
+        !Number.isInteger(c.sectors)) return fail("Config segment missing bounded config");
+    cursor = segment.end_packet_exclusive;
+  }
+  if (cursor !== envelope.packets.length) return fail("Config segments do not cover every packet");
+  const prov = envelope.provenance;
+  if (!prov || !prov.reference || !prov.reference_role || Number.isNaN(Date.parse(prov.generated_at))) {
+    return fail("Capture provenance incomplete");
+  }
+  return { valid: true };
+}

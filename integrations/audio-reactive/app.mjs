@@ -1,6 +1,6 @@
 import {
   analyzeFrame, mapFeatures, smoothControls, makePacket, silenceControls,
-  DEFAULT_CONFIG, CONTRACT_VERSION
+  DEFAULT_CONFIG, CONTRACT_VERSION, CAPTURE_FORMAT, validateCaptureEnvelope
 } from "./engine.mjs";
 
 const $ = id => document.getElementById(id);
@@ -251,7 +251,7 @@ $("export").addEventListener("click", () => {
     } else last.end_packet_exclusive=index+1;
   });
   const payload={
-    format:"audio-reactive-capture.v0.2", contract:CONTRACT_VERSION,
+    format:CAPTURE_FORMAT, contract:CONTRACT_VERSION,
     source: memory.captureMode === "file" ? "local-audio-file" : "synthetic-demo",
     source_media_included:false, sample_interval_target_ms:100,
     max_retained_packets:LIMIT, config_segments:configSegments,
@@ -262,6 +262,8 @@ $("export").addEventListener("click", () => {
     },
     packets:memory.records.map(record=>record.packet)
   };
+  const envelopeStatus=validateCaptureEnvelope(payload);
+  if(!envelopeStatus.valid){stateLabel.textContent="Capture failed envelope validation: "+envelopeStatus.error;return;}
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="audio-reactive-control-capture.json";link.click();
