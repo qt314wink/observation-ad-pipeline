@@ -31,3 +31,17 @@ def test_motion_reference_render_is_deterministic_and_traceable(tmp_path):
     assert payload["canonicalDigest"].startswith("sha256:")
     assert len(payload["subjectContinuity"]) >= 1
     assert len(payload["scenes"]) == 10
+
+
+def test_motion_reference_render_refuses_to_overwrite_canonical_input(tmp_path):
+    import shutil
+
+    source = tmp_path / "reference.yaml"
+    shutil.copy(FIXTURE, source)
+    before = source.read_bytes()
+    result = CliRunner().invoke(
+        main, ["motion-reference-render", str(source), "--out", str(source)]
+    )
+    assert result.exit_code != 0
+    assert "refusing to render over the canonical input" in result.output
+    assert source.read_bytes() == before

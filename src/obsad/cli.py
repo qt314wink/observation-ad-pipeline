@@ -243,11 +243,13 @@ def motion_reference_validate_command(reference_file: Path) -> None:
 @click.option("--out", required=True, type=click.Path(path_type=Path))
 def motion_reference_render_command(reference_file: Path, out: Path) -> None:
     path = reference_file.expanduser().resolve()
+    target = out.expanduser().resolve()
+    if target == path:
+        raise click.ClickException("refusing to render over the canonical input reference")
     errors = validate_motion_reference(path, ROOT)
     if errors:
         raise click.ClickException("\n".join(errors))
     payload = build_review_payload(load_reference(path))
-    target = out.expanduser().resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     click.echo(str(target))

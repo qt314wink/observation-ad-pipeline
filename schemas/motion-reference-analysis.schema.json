@@ -20,7 +20,15 @@
   "properties": {
     "schemaVersion": {"const": "1.0.0"},
     "referenceId": {"type": "string", "pattern": "^video:reference:"},
-    "humanGuide": {"type": "object"},
+    "humanGuide": {
+      "type": "object",
+      "properties": {
+        "point": {"type": "string", "minLength": 1},
+        "proofChain": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "blockers": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
     "source": {
       "type": "object",
       "required": ["kind", "title", "creator", "platform", "canonicalUrl", "rightsStatus", "mediaMeasurementStatus"],
@@ -143,6 +151,15 @@
       },
       "additionalProperties": true
     },
+    "evidenceProvenance": {
+      "type": "object",
+      "required": ["kind", "sourceRef"],
+      "properties": {
+        "kind": {"enum": ["source-derived", "model-derived-observation", "director-provided", "derived-measurement"]},
+        "sourceRef": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": true
+    },
     "subjectContinuity": {
       "type": "object",
       "required": ["id", "label", "sceneRef", "role", "states", "continuityQuestions", "unknowns"],
@@ -188,7 +205,7 @@
         "behavior": {"type": "object", "additionalProperties": true},
         "characteristics": {"type": "object", "additionalProperties": true},
         "movementQuality": {"type": "object", "additionalProperties": true},
-        "provenance": {"$ref": "#/$defs/provenance"},
+        "provenance": {"$ref": "#/$defs/evidenceProvenance"},
         "verificationStatus": {"$ref": "#/$defs/verificationStatus"}
       },
       "additionalProperties": true
@@ -219,7 +236,7 @@
         "environment": {"type": "string"},
         "actorsObjects": {"type": "array", "items": {"type": "string"}},
         "interaction": {"type": "string"},
-        "provenance": {"$ref": "#/$defs/provenance"},
+        "provenance": {"$ref": "#/$defs/evidenceProvenance"},
         "movementEvents": {"type": "array", "items": {"$ref": "#/$defs/movementEvent"}}
       },
       "additionalProperties": true
@@ -232,7 +249,7 @@
         "scope": {"enum": ["reference", "scene", "event", "object", "part"]},
         "category": {"type": "string", "minLength": 1},
         "statement": {"type": "string", "minLength": 1},
-        "provenance": {"$ref": "#/$defs/provenance"},
+        "provenance": {"$ref": "#/$defs/evidenceProvenance"},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "verificationStatus": {"$ref": "#/$defs/verificationStatus"},
         "sceneRef": {"type": "string"},
@@ -299,7 +316,7 @@
         "manner": {"$ref": "#/$defs/manner"},
         "spatialPath": {"type": "object"},
         "timing": {"type": "object"},
-        "provenance": {"$ref": "#/$defs/provenance"}
+        "provenance": {"$ref": "#/$defs/evidenceProvenance"}
       },
       "additionalProperties": true
     },
@@ -335,10 +352,20 @@
         "whatYouWillSee": {"type": "string", "minLength": 1},
         "tooLowLooksLike": {"type": "string", "minLength": 1},
         "tooHighLooksLike": {"type": "string", "minLength": 1},
-        "evidence": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "string"}},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1},
         "basis": {"enum": ["observation-backed", "inference-backed", "exploratory"]}
       },
+      "allOf": [
+        {"if": {"properties": {"valueType": {"const": "enum"}}, "required": ["valueType"]},
+         "then": {"required": ["allowedValues"], "properties": {"allowedValues": {"type": "array", "minItems": 1}}}},
+        {"if": {"properties": {"valueType": {"const": "number"}}, "required": ["valueType"]},
+         "then": {"required": ["min", "max"], "properties": {"defaultValue": {"type": "number"}}}},
+        {"if": {"properties": {"valueType": {"const": "boolean"}}, "required": ["valueType"]},
+         "then": {"properties": {"defaultValue": {"type": "boolean"}}}},
+        {"if": {"properties": {"valueType": {"const": "text"}}, "required": ["valueType"]},
+         "then": {"properties": {"defaultValue": {"type": "string"}}}}
+      ],
       "additionalProperties": true
     },
     "candidatePrimitive": {
@@ -347,13 +374,22 @@
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "status": {"enum": ["candidate", "approved", "rejected"]},
-        "evidence": {"type": "array", "items": {"type": "string"}},
-        "directorControls": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "directorControls": {"type": "array", "minItems": 1, "items": {"type": "string"}},
         "states": {"type": "array", "items": {"type": "string"}},
         "requiredCues": {"type": "array", "items": {"type": "string"}},
         "optionalCues": {"type": "array", "items": {"type": "string"}},
         "antiPatterns": {"type": "array", "items": {"type": "string"}},
-        "approval": {"type": "object"}
+        "approval": {
+          "type": "object",
+          "required": ["approvedBy", "approvedAt", "evidenceRefs"],
+          "properties": {
+            "approvedBy": {"type": "string", "minLength": 1},
+            "approvedAt": {"type": "string", "minLength": 1},
+            "evidenceRefs": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+          },
+          "additionalProperties": true
+        }
       },
       "additionalProperties": true
     }

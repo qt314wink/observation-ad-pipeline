@@ -341,3 +341,112 @@ def test_future_information_ablation_experiment_is_case_study_ready():
         assert field in capture
     assert "mannerism_fidelity" in manifest["evaluationMetrics"]
     assert "subject_state_fidelity" in manifest["evaluationMetrics"]
+
+
+def _approved(data, refs=("OBS01",)):
+    data["candidatePrimitives"][0]["status"] = "approved"
+    data["candidatePrimitives"][0]["approval"] = {
+        "approvedBy": "reviewer", "approvedAt": "2026-12-30", "evidenceRefs": list(refs),
+    }
+    return data
+
+
+def test_approval_receipt_refs_must_exist_and_be_eligible(tmp_path):
+    validator = _validator()
+    errors = validator(_write_reference(tmp_path, _approved(_base_reference(), ("OBS404",))), ROOT)
+    assert any("approval receipt references unknown observation OBS404" in e for e in errors)
+    data = _approved(_base_reference())
+    data["observations"][0]["verificationStatus"] = "rejected"
+    errors = validator(_write_reference(tmp_path, data), ROOT)
+    assert any("cannot rely on rejected observation OBS01" in e for e in errors)
+
+
+def test_completed_gate_requires_approved_primitive(tmp_path):
+    data = _base_reference()
+    data["experimentGate"]["status"] = "completed"
+    errors = _validator()(_write_reference(tmp_path, data), ROOT)
+    assert any("experiment gate cannot be completed" in e for e in errors)
+
+
+def test_model_provenance_must_reference_declared_analysis_run(tmp_path):
+    data = _base_reference()
+    data["observations"][0]["provenance"]["sourceRef"] = "AN404"
+    errors = _validator()(_write_reference(tmp_path, data), ROOT)
+    assert any("unknown analysis run AN404" in e for e in errors)
+    data = _base_reference()
+    data["scenes"][0]["temporalSpan"]["provenanceRef"] = "AN404"
+    errors = _validator()(_write_reference(tmp_path, data), ROOT)
+    assert any("temporalSpan references unknown analysis run AN404" in e for e in errors)
+
+
+def test_observation_scene_and_event_must_agree(tmp_path):
+    data = _base_reference()
+    scene = deepcopy(data["scenes"][0])
+    scene["id"] = "S02"
+    scene["movementEvents"][0]["id"] = "EV02"
+    data["scenes"].append(scene)
+    data["observations"][0]["eventRef"] = "EV02"  # nested under S02, sceneRef stays S01
+    errors = _validator()(_write_reference(tmp_path, data), ROOT)
+    assert any("disagrees with event EV02" in e for e in errors)
+
+
+def test_unmeasured_gate_covers_nested_event_timing(tmp_path):
+    data = _base_reference()
+    data["scenes"][0]["movementEvents"][0]["timing"]["durationSeconds"] = 3.5
+    errors = _validator()(_write_reference(tmp_path, data), ROOT)
+    assert any("measured field durationSeconds at scenes" in e for e in errors)
+
+
+def test_schema_rejects_empty_evidence_and_interpretation_provenance(tmp_path):
+    validator = _validator()
+    data = _base_reference()
+    data["directorControls"][0]["evidence"] = []
+    assert validator(_write_reference(tmp_path, data), ROOT)
+    data = _base_reference()
+    data["candidatePrimitives"][0]["directorControls"] = []
+    assert validator(_write_reference(tmp_path, data), ROOT)
+    data = _base_reference()
+    data["observations"][0]["provenance"] = {"kind": "interpretation", "sourceRef": "INF01"}
+    assert validator(_write_reference(tmp_path, data), ROOT)
+    data = _base_reference()
+    data["humanGuide"] = {"blockers": "none"}
+    assert validator(_write_reference(tmp_path, data), ROOT)
+
+
+def test_director_control_value_contracts(tmp_path):
+    validator = _validator()
+    data = _base_reference()
+    del data["directorControls"][0]["allowedValues"]
+    assert validator(_write_reference(tmp_path, data), ROOT)
+    data = _base_reference()
+    data["directorControls"][0]["defaultValue"] = "rubbery"
+    errors = validator(_write_reference(tmp_path, data), ROOT)
+    assert any("not in allowedValues" in e for e in errors)
+    data = _base_reference()
+    control = data["directorControls"][0]
+    control.update(valueType="number", min=2, max=1, defaultValue=1.5)
+    del control["allowedValues"]
+    errors = validator(_write_reference(tmp_path, data), ROOT)
+    assert any("min 2 exceeds max 1" in e for e in errors)
+
+
+def test_yaml_dates_normalize_and_nonfinite_rejected(tmp_path):
+    from obsad.motion_reference import canonical_sha256, load_reference
+
+    path = tmp_path / "dated.yaml"
+    path.write_text("reviewedAt: 2026-09-21\n", encoding="utf-8")
+    assert load_reference(path) == {"reviewedAt": "2026-09-21"}
+    assert canonical_sha256(load_reference(path)).startswith("sha256:")
+    path.write_text("value: .inf\n", encoding="utf-8")
+    try:
+        load_reference(path)
+    except ValueError as exc:
+        assert "non-finite" in str(exc)
+    else:
+        raise AssertionError("non-finite YAML float must be rejected")
+
+
+def test_standalone_motion_artifacts_validate_and_match_embedded_record():
+    from obsad.motion_reference import validate_standalone_motion_artifacts
+
+    assert validate_standalone_motion_artifacts(ROOT) == []

@@ -275,8 +275,14 @@ def validate_wan_manifest() -> list[str]:
     return errors
 
 
+def validate_motion_artifacts() -> list[str]:
+    from obsad.motion_reference import validate_standalone_motion_artifacts
+
+    return validate_standalone_motion_artifacts(ROOT)
+
+
 def run() -> int:
-    errors = [*validate_prompt_family_provenance(), *validate_wan_manifest()]
+    errors = [*validate_prompt_family_provenance(), *validate_wan_manifest(), *validate_motion_artifacts()]
     if errors:
         for error in errors:
             print(f"ERROR: {error}")

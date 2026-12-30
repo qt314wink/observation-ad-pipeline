@@ -20,7 +20,9 @@ async function loadWorkbench() {
     <p>${esc(data.creator || data.authority?.project || 'Governed corpus')}</p>
     <p>${esc(data.point || data.authority?.commit || '')}</p>
     ${data.canonicalDigest ? `<p>Canonical digest: <code>${esc(data.canonicalDigest)}</code></p>` : ''}
-    <span class="badge">${dataset.readOnly ? 'DERIVED / READ-ONLY' : 'SOURCE LEDGER'}</span>`;
+    ${data.authority?.status ? `<p>Authority status: ${esc(data.authority.status)}</p>` : ''}
+    ${data.authority?.gitBlobSha1 ? `<p>Git blob SHA-1: <code>${esc(data.authority.gitBlobSha1)}</code></p>` : ''}
+    <span class="badge">${dataset.kind === 'bounded-source-ledger' ? 'SOURCE LEDGER' : 'DERIVED'}${dataset.readOnly ? ' / READ-ONLY' : ''}</span>`;
 
   const scenes = data.scenes || data.sources || [];
   document.querySelector('#scene-grid').innerHTML = scenes.map(scene => `
@@ -38,11 +40,16 @@ async function loadWorkbench() {
     `${item.term} (${item.verificationStatus})`));
   document.querySelector('#interpretations').innerHTML = (data.interpretations || data.taxonomy || []).map(item =>
     `<article class="card"><h3>${esc(item.label || item)}</h3><p>${esc(item.statement || item)}</p>
+    ${item.status ? `<p><span class="badge">${esc(item.status.toUpperCase())}</span> confidence ${esc(item.confidence ?? 'unrecorded')} · evidence ${(item.evidence || []).map(esc).join(', ') || 'none recorded'}</p>` : ''}
     ${item.falsifier ? `<p><strong>Falsifier:</strong> ${esc(item.falsifier)}</p>` : ''}</article>`).join('');
   document.querySelector('#controls').innerHTML = (data.directorControls || []).map(control =>
     `<article class="card"><h3>${esc(control.label)}</h3><p>${esc(control.question)}</p>
     <p>${esc(control.whatYouWillSee)}</p><small>Low: ${esc(control.tooLowLooksLike)} High: ${esc(control.tooHighLooksLike)}</small></article>`).join('');
-  document.querySelector('#uncertain').innerHTML = list(data.blockers || data.authority?.blockers || ['No additional uncertainty recorded.']);
+  const sourceUncertainty = (data.sources || [])
+    .filter(source => source.evidenceStatus && source.evidenceStatus !== 'human-verified')
+    .map(source => `${source.file || source.id}: ${source.evidenceStatus}`);
+  const uncertainty = [...(data.blockers || data.authority?.blockers || []), ...sourceUncertainty];
+  document.querySelector('#uncertain').innerHTML = list(uncertainty.length ? uncertainty : ['No additional uncertainty recorded.']);
   document.querySelector('#gate').textContent = data.experimentGate
     ? `${data.experimentGate.status}: ${data.experimentGate.reason}`
     : 'Analysis remains evidence-blocked.';
